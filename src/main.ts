@@ -1,10 +1,10 @@
 import './styles/main.css';
-import { PaletteApp } from './app/PaletteApp.js';
-import { initGL } from './utils/gl.js';
-import { masterColorsList } from './data/colors.js';
-import { CONFIG } from './config/constants.js';
+import { PaletteApp } from './app/PaletteApp.ts';
+import { CONFIG } from './config/constants.ts';
+import { masterColorsList } from './data/colors.ts';
+import { initGL, type GLHandle } from './utils/gl.ts';
 
-function showError(message) {
+function showError(message: string): void {
   const screen = document.createElement('div');
   screen.className = 'error-screen';
   screen.setAttribute('role', 'alert');
@@ -27,9 +27,9 @@ function showError(message) {
   document.body.replaceChildren(screen);
 }
 
-function init() {
+function init(): void {
   try {
-    let glHandle = null;
+    let glHandle: GLHandle | null = null;
     try {
       glHandle = initGL();
     } catch (error) {
@@ -40,18 +40,22 @@ function init() {
     }
 
     const app = new PaletteApp('paletteContainer', CONFIG, masterColorsList);
-    if (!app || !app.container) {
+    if (!app.container) {
       throw new Error('Failed to initialize palette app');
     }
 
-    if (glHandle?.updatePaletteColors && typeof app?.onPaletteUpdate === 'function') {
+    if (glHandle) {
+      const activeGL = glHandle;
       app.onPaletteUpdate(({ colors }) => {
-        glHandle.updatePaletteColors(colors);
+        activeGL.updatePaletteColors(colors);
       });
     }
 
-    window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) glHandle?.destroy?.();
+    window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        app.destroy();
+        glHandle?.destroy();
+      }
     });
   } catch (error) {
     console.error('Initialization error:', error);
@@ -65,10 +69,10 @@ if (document.readyState === 'loading') {
   init();
 }
 
-window.addEventListener('error', (event) => {
+window.addEventListener('error', (event: ErrorEvent) => {
   console.error('Global error:', event.error);
 });
 
-window.addEventListener('unhandledrejection', (event) => {
+window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
   console.error('Unhandled promise rejection:', event.reason);
 });

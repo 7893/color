@@ -1,4 +1,8 @@
-export const SECURITY_HEADERS = Object.freeze({
+export interface Env {
+  readonly ASSETS: Fetcher;
+}
+
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   'Strict-Transport-Security': 'max-age=31536000',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
@@ -10,8 +14,8 @@ export const SECURITY_HEADERS = Object.freeze({
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 });
 
-export default {
-  async fetch(request, env) {
+const worker: ExportedHandler<Env> = {
+  async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return addSecurityHeaders(
         new Response('Method Not Allowed', {
@@ -41,7 +45,9 @@ export default {
   },
 };
 
-function createNotFoundResponse(method) {
+export default worker;
+
+function createNotFoundResponse(method: string): Response {
   return addSecurityHeaders(
     new Response(method === 'HEAD' ? null : 'Not Found', {
       status: 404,
@@ -53,7 +59,7 @@ function createNotFoundResponse(method) {
   );
 }
 
-function addSecurityHeaders(response, emptyBody = false) {
+function addSecurityHeaders(response: Response, emptyBody = false): Response {
   const headers = new Headers(response.headers);
   headers.delete('X-XSS-Protection');
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {

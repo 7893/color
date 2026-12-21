@@ -1,5 +1,5 @@
 # Cloudflare Workers configuration
 name = "color"
-main = "worker/index.js"
+main = "worker/index.ts"
 compatibility_date = "2026-03-01"
 assets = { directory = "dist", binding = "ASSETS" }

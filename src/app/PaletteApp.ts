@@ -1,42 +1,164 @@
-import { getTextColorClass, pickRandomColors } from '../utils/helpers.js';
+import type { PaletteConfig } from '../config/constants.ts';
+import type { ColorItem } from '../data/colors.ts';
+import { getTextColorClass, pickRandomColors } from '../utils/helpers.ts';
+
+export interface LayoutParameters {
+  readonly width: number;
+  readonly height: number;
+  readonly swatchCount: number;
+  readonly size: number;
+  readonly fontSize: number;
+  readonly offsetX: number;
+  readonly offsetY: number;
+}
+
+export interface PaletteUpdate {
+  readonly colors: string[];
+  readonly layout: LayoutParameters;
+}
+
+export type PaletteListener = (payload: PaletteUpdate) => void;
+
+export interface TargetPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface AnimatedSwatchState extends TargetPosition {
+  readonly rotation: number;
+}
+
+interface ElementLike {
+  readonly tagName?: string;
+  readonly isContentEditable?: boolean;
+  matches?(selector: string): boolean;
+}
+
+const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+const ACTIVATABLE_TAGS = new Set(['BUTTON', 'A']);
 
 export class PaletteApp {
-  constructor(containerId, config, colors) {
-    this.container = document.getElementById(containerId);
-    if (!this.container) {
-      console.error('Container not found');
-      return;
+  public container: HTMLElement | null;
+  public config: PaletteConfig;
+  public colors: readonly ColorItem[];
+  public highestZIndex = 0;
+  public resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  public toastTimer: ReturnType<typeof setTimeout> | null = null;
+  public activeTimer: ReturnType<typeof setTimeout> | null = null;
+  public activeSwatch: HTMLElement | null = null;
+  public currentColors: string[] = [];
+  public lastLayout: LayoutParameters | null = null;
+  public paletteListeners: PaletteListener[] = [];
+  public randomSeed: number;
+  public haltonOffsetX: number;
+  public haltonOffsetY: number;
+  public selectedColors: ColorItem[];
+
+  private readonly handleResize = (): void => {
+    if (this.resizeTimer !== null) {
+      clearTimeout(this.resizeTimer);
     }
+    this.resizeTimer = setTimeout(() => this.generateSwatches(), 250);
+  };
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.code !== 'Space' && event.key !== ' ') return;
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (this.shouldIgnoreSpaceShortcut(event)) return;
+
+    event.preventDefault();
+    this.shufflePalette();
+  };
+
+  constructor(containerId: string, config: PaletteConfig, colors: readonly ColorItem[]) {
     this.config = config;
     this.colors = colors;
-    this.highestZIndex = 0;
-    this.resizeTimer = null;
-    this.toastTimer = null;
-    this.activeTimer = null;
-    this.activeSwatch = null;
-    this.currentColors = [];
-    this.lastLayout = null;
-    this.paletteListeners = [];
     this.randomSeed = Math.random() * 10000;
     this.haltonOffsetX = Math.random();
     this.haltonOffsetY = Math.random();
     this.selectedColors = pickRandomColors(this.colors, this.config.DESKTOP_COUNT);
+    this.container = document.getElementById(containerId);
+
+    if (!this.container) {
+      console.error('Container not found');
+      return;
+    }
+
     this.init();
   }
 
-  init() {
+  public init(): void {
     this.generateSwatches();
     this.attachGlobalListeners();
   }
 
-  attachGlobalListeners() {
-    window.addEventListener('resize', () => {
-      clearTimeout(this.resizeTimer);
-      this.resizeTimer = setTimeout(() => this.generateSwatches(), 250);
-    });
+  public attachGlobalListeners(): void {
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
   }
 
-  clearContainer() {
+  public destroy(): void {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('resize', this.handleResize);
+      window.removeEventListener('keydown', this.handleKeyDown);
+    }
+    if (this.resizeTimer !== null) {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = null;
+    }
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    if (this.activeTimer !== null) {
+      clearTimeout(this.activeTimer);
+      this.activeTimer = null;
+    }
+    this.activeSwatch = null;
+    this.paletteListeners = [];
+  }
+
+  public shufflePalette(): void {
+    if (!this.container) return;
+    this.randomSeed = Math.random() * 10000;
+    this.haltonOffsetX = Math.random();
+    this.haltonOffsetY = Math.random();
+    this.selectedColors = pickRandomColors(this.colors, this.config.DESKTOP_COUNT);
+    this.generateSwatches();
+  }
+
+  private shouldIgnoreSpaceShortcut(event: KeyboardEvent): boolean {
+    const target = event.target as ElementLike | null;
+    if (this.isEditableElement(target)) {
+      return true;
+    }
+
+    const activeElement =
+      typeof document !== 'undefined' ? (document.activeElement as ElementLike | null) : null;
+    if (this.isEditableElement(activeElement)) {
+      return true;
+    }
+
+    if (
+      activeElement?.tagName &&
+      ACTIVATABLE_TAGS.has(activeElement.tagName.toUpperCase()) &&
+      typeof activeElement.matches === 'function' &&
+      activeElement.matches(':focus-visible')
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private isEditableElement(element: ElementLike | null | undefined): boolean {
+    if (!element) return false;
+    if (element.isContentEditable) return true;
+    return Boolean(element.tagName && EDITABLE_TAGS.has(element.tagName.toUpperCase()));
+  }
+
+  public clearContainer(): void {
+    if (!this.container) return;
     if (typeof this.container.replaceChildren === 'function') {
       this.container.replaceChildren();
     } else if ('textContent' in this.container) {
@@ -44,7 +166,9 @@ export class PaletteApp {
     }
   }
 
-  generateSwatches() {
+  public generateSwatches(): void {
+    if (!this.container) return;
+
     this.clearContainer();
     this.activeSwatch = null;
     const layout = this.calculateLayoutParameters();
@@ -53,7 +177,7 @@ export class PaletteApp {
 
     selectedColors.forEach((colorItem, index) => {
       const swatch = this.createSwatchElement(colorItem, layout, index);
-      this.container.appendChild(swatch);
+      this.container?.appendChild(swatch);
       const target = this.computeTargetPosition(index, layout);
       this.animateIn(swatch, layout, target);
     });
@@ -63,29 +187,29 @@ export class PaletteApp {
     this.notifyPaletteUpdate(this.currentColors, layout);
   }
 
-  onPaletteUpdate(callback) {
+  public onPaletteUpdate(callback: PaletteListener): void {
     if (typeof callback === 'function') {
       this.paletteListeners.push(callback);
       if (this.lastLayout) {
         callback({
           colors: [...this.currentColors],
-          layout: { ...this.lastLayout }
+          layout: { ...this.lastLayout },
         });
       }
     }
   }
 
-  offPaletteUpdate(callback) {
+  public offPaletteUpdate(callback: PaletteListener): void {
     const index = this.paletteListeners.indexOf(callback);
     if (index > -1) {
       this.paletteListeners.splice(index, 1);
     }
   }
 
-  notifyPaletteUpdate(colorHexes, layout) {
-    const payload = {
+  public notifyPaletteUpdate(colorHexes: readonly string[], layout: LayoutParameters): void {
+    const payload: PaletteUpdate = {
       colors: [...colorHexes],
-      layout: { ...layout }
+      layout: { ...layout },
     };
 
     this.paletteListeners.forEach((listener) => {
@@ -97,7 +221,7 @@ export class PaletteApp {
     });
   }
 
-  getHaltonValue(index, base) {
+  public getHaltonValue(index: number, base: number): number {
     let result = 0;
     let f = 1;
     let i = index + 1;
@@ -109,13 +233,13 @@ export class PaletteApp {
     return result;
   }
 
-  pseudoRandom(index, offset = 0) {
+  public pseudoRandom(index: number, offset = 0): number {
     const seed = (index + 1) * 12.9898 + offset * 78.233 + this.randomSeed;
     const value = Math.sin(seed) * 43758.5453;
     return value - Math.floor(value);
   }
 
-  computeTargetPosition(index, layout) {
+  public computeTargetPosition(index: number, layout: LayoutParameters): TargetPosition {
     const baseX = this.getHaltonValue(index, 2);
     const baseY = this.getHaltonValue(index, 3);
 
@@ -127,8 +251,12 @@ export class PaletteApp {
     const normY = (((baseY + offsetY) % 1) + 1) % 1;
 
     const isMobile = layout.width <= 768;
-    const baseMarginX = isMobile ? Math.min(layout.width * 0.03, 20) : Math.min(layout.width * 0.05, 40);
-    const baseMarginY = isMobile ? Math.min(layout.height * 0.03, 20) : Math.min(layout.height * 0.05, 40);
+    const baseMarginX = isMobile
+      ? Math.min(layout.width * 0.03, 20)
+      : Math.min(layout.width * 0.05, 40);
+    const baseMarginY = isMobile
+      ? Math.min(layout.height * 0.03, 20)
+      : Math.min(layout.height * 0.05, 40);
 
     const marginX = Math.max(baseMarginX, layout.size * 0.05);
     const marginY = Math.max(baseMarginY, layout.size * 0.05);
@@ -154,11 +282,11 @@ export class PaletteApp {
     return { x: left, y: top };
   }
 
-  calculateLayoutParameters() {
+  public calculateLayoutParameters(): LayoutParameters {
     const width = window.innerWidth;
     const height = window.innerHeight;
     const area = width * height;
-    let swatchCount;
+    let swatchCount: number;
 
     if (width > 1024) swatchCount = this.config.DESKTOP_COUNT;
     else if (width > 768) swatchCount = this.config.TABLET_COUNT;
@@ -176,7 +304,11 @@ export class PaletteApp {
     return { width, height, swatchCount, size, fontSize, offsetX, offsetY };
   }
 
-  createSwatchElement(colorItem, layout, index) {
+  public createSwatchElement(
+    colorItem: ColorItem,
+    layout: LayoutParameters,
+    index: number
+  ): HTMLButtonElement {
     const swatch = document.createElement('button');
     const inner = document.createElement('span');
     const info = document.createElement('span');
@@ -213,12 +345,11 @@ export class PaletteApp {
     return swatch;
   }
 
-  getToastElement() {
+  public getToastElement(): HTMLElement | null {
     if (typeof document === 'undefined') return null;
 
-    const existing = typeof document.getElementById === 'function'
-      ? document.getElementById('copyToast')
-      : null;
+    const existing =
+      typeof document.getElementById === 'function' ? document.getElementById('copyToast') : null;
 
     if (existing && existing !== this.container) {
       return existing;
@@ -238,11 +369,13 @@ export class PaletteApp {
     return toast;
   }
 
-  showCopyFeedback(message, isError = false) {
+  public showCopyFeedback(message: string, isError = false): void {
     const toast = this.getToastElement();
     if (!toast) return;
 
-    clearTimeout(this.toastTimer);
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+    }
     toast.textContent = message;
     toast.classList.add('is-visible');
     toast.classList.toggle('is-error', isError);
@@ -250,10 +383,11 @@ export class PaletteApp {
     this.toastTimer = setTimeout(() => {
       toast.classList.remove('is-visible', 'is-error');
       toast.textContent = '';
+      this.toastTimer = null;
     }, 2000);
   }
 
-  async copyHex(hex) {
+  public async copyHex(hex: string): Promise<boolean> {
     const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
     if (clipboard && typeof clipboard.writeText === 'function') {
       try {
@@ -267,7 +401,7 @@ export class PaletteApp {
     return this.fallbackCopyText(hex);
   }
 
-  fallbackCopyText(text) {
+  public fallbackCopyText(text: string): boolean {
     if (
       typeof document === 'undefined' ||
       !document.body ||
@@ -301,24 +435,27 @@ export class PaletteApp {
     return copied;
   }
 
-  setActiveSwatch(swatch) {
+  public setActiveSwatch(swatch: HTMLElement): void {
     if (this.activeSwatch && this.activeSwatch !== swatch) {
       this.activeSwatch.classList?.remove('is-active');
     }
     this.activeSwatch = swatch;
     swatch.classList?.add('is-active');
 
-    clearTimeout(this.activeTimer);
+    if (this.activeTimer !== null) {
+      clearTimeout(this.activeTimer);
+    }
     this.activeTimer = setTimeout(() => {
       swatch.classList?.remove('is-active');
       if (this.activeSwatch === swatch) {
         this.activeSwatch = null;
       }
+      this.activeTimer = null;
     }, 1500);
   }
 
-  attachSwatchListeners(swatch, colorItem) {
-    const bringToFront = () => {
+  public attachSwatchListeners(swatch: HTMLElement, colorItem: ColorItem): void {
+    const bringToFront = (): void => {
       this.highestZIndex++;
       swatch.style.zIndex = String(this.highestZIndex);
     };
@@ -326,7 +463,7 @@ export class PaletteApp {
     swatch.addEventListener('mouseenter', bringToFront);
     swatch.addEventListener('focus', bringToFront);
 
-    swatch.addEventListener('click', (event) => {
+    swatch.addEventListener('click', (event: Event) => {
       event.stopPropagation();
       bringToFront();
       this.setActiveSwatch(swatch);
@@ -341,15 +478,19 @@ export class PaletteApp {
     });
   }
 
-  prefersReducedMotion() {
+  public prefersReducedMotion(): boolean {
     return Boolean(
       typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
     );
   }
 
-  animateIn(swatch, layout, target) {
+  public animateIn(
+    swatch: HTMLElement,
+    layout: LayoutParameters,
+    target: TargetPosition
+  ): AnimatedSwatchState {
     if (this.prefersReducedMotion()) {
       swatch.style.setProperty('--inverse-rotation', '0deg');
       swatch.style.transform = `translate3d(${target.x}px, ${target.y}px, 0) scale(1)`;

@@ -5,13 +5,9 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-  /* Force hardware acceleration */
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
 }
 
 #glCanvas {
@@ -19,6 +15,7 @@ body {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: block;
 }
 
@@ -31,6 +28,7 @@ body {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   perspective: 1500px;
   pointer-events: none;
   transform: translateZ(0);
@@ -127,7 +125,7 @@ body {
 }
 
 .color-info.text-dark {
-  color: #2c2c2e;
+  color: #111113;
   text-shadow: none;
 }
 
@@ -176,6 +174,7 @@ body {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
   color: #FFFFFF;
   text-align: center;
   padding: 20px;
